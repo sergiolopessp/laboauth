@@ -1,0 +1,66 @@
+services:
+  localstack:
+    image: ${LOCALSTACK_IMAGE:-localstack/localstack:latest}
+    container_name: oauth21-lab-localstack
+    ports:
+      - "127.0.0.1:4566:4566"
+    environment:
+      - LOCALSTACK_AUTH_TOKEN=${LOCALSTACK_AUTH_TOKEN:-}
+      - AWS_DEFAULT_REGION=us-east-1
+      - SERVICES=logs,apigateway,apigatewayv2,cognito-idp
+      - DEBUG=0
+    volumes:
+      - ./scripts/init-localstack.sh:/etc/localstack/init/ready.d/01-init-oauth21.sh:ro
+    networks:
+      - oauth21-net
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: oauth21-lab-keycloak
+    command: start-dev
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      - KC_BOOTSTRAP_ADMIN_USERNAME=admin
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD:-dev-only-change-me}
+      - KC_HEALTH_ENABLED=true
+    networks:
+      - oauth21-net
+
+  oauth21-lab:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: oauth21-java-lab
+    depends_on:
+      localstack:
+        condition: service_healthy
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:8081:8081"
+    environment:
+      - AUTH_SERVER_PORT=9000
+      - RESOURCE_SERVER_PORT=8081
+      - OAUTH2_ISSUER_URI=http://localhost:9000
+      - OAUTH2_EXPECTED_AUDIENCE=https://orders.api.empresa.com
+      - LOCALSTACK_ENDPOINT=http://localstack:4566
+      - AWS_REGION=us-east-1
+      - AUDIT_LOG_GROUP=/secops/oauth21/compliance-audit
+      - AUDIT_LOG_STREAM=oauth21-lab-01
+    networks:
+      - oauth21-net
+
+networks:
+  oauth21-net:
+    driver: bridge
